@@ -59,7 +59,7 @@
   }
 
   function onUser(u) {
-    user = u; done = {}; doneAt = {}; note = '';
+    user = u; done = {}; doneAt = {}; note = ''; boardReset();
     if (!u) { reacts = {}; repaintPlayers(); ready = true; render(); return; }
     ready = false; render();
     fb.f.getDoc(userRef()).then(function (snap) {
@@ -71,7 +71,7 @@
       if (!snap.exists()) p.created = fb.f.serverTimestamp();
       fb.f.setDoc(userRef(), p, { merge: true }).catch(function () {});
       ready = true; render();
-      setTimeout(function () { whenIdle(greet); }, 600);
+      boardInit();
     }).catch(function () {
       ready = true; note = 'Could not load your progress. Check your connection and reload.'; render();
     });
@@ -104,6 +104,7 @@
     } else if (!cloud) {
       lsSet('bs-done', done);
     }
+    boardSync();
     if (on) track('done-' + id, 'Done: ' + id);
     render();
     if (on) cheerDone(id); else if (rowBuddy && rowBuddy.parentNode && rowBuddy.parentNode.id === id) clearRowBuddy();
@@ -257,13 +258,6 @@
     for (var i = 0; i < rows.length; i++) if (!done[rows[i].id]) return rows[i];
     return null;
   }
-  function greet() {
-    if (!viewer.hidden) { setTimeout(function () { whenIdle(greet); }, 1500); return; }   // wait until the worksheet is closed
-    var n = Object.keys(done).filter(function (k) { return $(k); }).length, nx = nextUp(), who = firstName();
-    if (!n) buddy('Welcome' + (who ? ', ' + who : '') + '! Start with ' + (nx ? num(nx) + ' ' + title(nx) : 'any worksheet') + '.', 'wow');
-    else if (!nx) buddy('All ' + TOTAL + ' done' + (who ? ', ' + who : '') + '. Legend!', 'fire');
-    else buddy('Welcome back' + (who ? ', ' + who : '') + '! ' + n + ' done, ' + (TOTAL - n) + ' to go.', 'happy');
-  }
   /* A small Ember pops up on the row that was just ticked: fire, then happy, then
      points to the next worksheet with a button that jumps there. */
   var rowBuddy = null, rowTimers = [];
@@ -317,6 +311,7 @@
     if (!(!cloud || (user && ready))) return false;
     var n = rows.filter(function (li) { return done[li.id]; }).length;
     var b = $('buddy');
+    if (window.innerWidth < 1100) return false;          // only where there is a free gutter beside the page
     return n > 0 && n < TOTAL && viewer.hidden && !document.body.classList.contains('gated')
       && !perch && !rowBuddy && !thanks && (!b || b.hidden);
   }
@@ -425,6 +420,7 @@
       var mine = m.querySelector('.module-mine');
       var d = m.querySelectorAll('.ws.is-done').length;
       if (mine) mine.textContent = tracking && d ? ' · ' + d + ' done by you' : '';
+      m.style.setProperty('--pct', Math.round(100 * d / Math.max(1, m.querySelectorAll('.ws:not(.soon)').length)) + '%');
       m.hidden = !m.querySelector('.ws:not([hidden])');
       // while searching or filtering, open the modules that have matches; close them again afterwards
       if (narrowed && !m.hidden && !m.open) { m.open = true; m.setAttribute('data-auto', ''); }
@@ -439,6 +435,7 @@
     $('progress').classList.toggle('is-out', !tracking);
     $('ring-fg').style.strokeDashoffset = (100.53 * (1 - pct / 100)).toFixed(2);   // 2*pi*16
     $('ring-pct').textContent = pct + '%';
+    $('progress').style.setProperty('--pct', pct + '%');
     var first = user && user.displayName ? esc(user.displayName.split(' ')[0]) : '';
     $('dash-title').innerHTML = !tracking ? 'Short Practice Sprints'
       : nDone === 0 ? (first ? 'Welcome, ' + first : 'Welcome') : nDone === TOTAL ? 'All done' + (first ? ', ' + first : '') + '!'
@@ -454,21 +451,12 @@
       if (next) {
         go.hidden = false;
         go.setAttribute('data-next', next.id);
-        go.innerHTML = (nDone ? 'Continue' : 'Start') + ': <span>' + esc(num(next)) + ' ' + esc(title(next)) + '</span> →';
+        go.innerHTML = (nDone ? 'Continue' : 'Start') + ': <span>' + esc(num(next)) + ' ' + esc(title(next)) + '</span>&nbsp;→';
       } else go.hidden = true;
     }
     renderWeek(tracking && !!user);
-    // module cards: how much of each module is done
-    [].forEach.call(document.querySelectorAll('.modcard'), function (c) {
-      var m = $(c.getAttribute('data-mod'));
-      var all = m ? m.querySelectorAll('.ws:not(.soon)').length : 0, d = m ? m.querySelectorAll('.ws.is-done').length : 0;
-      c.querySelector('.mc-bar i').style.width = (all ? Math.round(100 * d / all) : 0) + '%';
-      c.querySelector('.mc-count').textContent = tracking ? d + ' / ' + all + ' done' : all + ' worksheets';
-      c.classList.toggle('complete', tracking && all > 0 && d === all);
-    });
     $('progress-note').textContent = note ? note
       : !cloud ? 'Your ticks are saved in this browser on this device.'
-      : user ? 'Saved to your Google account (' + (user.email || '') + '), on every device you sign in.'
       : '';
     [].forEach.call(document.querySelectorAll('#seg button'), function (b) {
       b.setAttribute('aria-pressed', b.getAttribute('data-f') === filter ? 'true' : 'false');
@@ -904,8 +892,10 @@
       return;
     }
     if (t.closest('#pbook-open')) { location.hash = 'view-practice'; return; }
-    var mc = t.closest('.modcard');
-    if (mc) { var mod = $(mc.getAttribute('data-mod')); if (mod) { mod.open = true; mod.removeAttribute('data-auto'); } }
+    var bs = t.closest('#board-seg button');
+    if (bs) { boardTab = bs.getAttribute('data-b'); boardAll = false; boardLoad(); return; }
+    var ba = t.closest('[data-board]');
+    if (ba) { boardAct(ba.getAttribute('data-board'), ba); return; }
     var fs = t.closest('.yt-full');
     if (fs) { goFullscreen(fs.closest('.player')); return; }
     var cb = t.closest('.yt-comment');
@@ -1016,6 +1006,167 @@
     if ($('menu') && !$('menu').hidden) { closeMenu(); $('me').focus(); }
     else if (!viewer.hidden) $('viewer-close').click();
   });
+
+  /* ================= Leaderboard: nicknames only, joining is optional =================
+     boards/cv/players/{random id}: { nick, n, w, wk }  what other students can read
+     boards/cv/keys/{uid}: { id }                       private: which entry is mine
+     The entry's id is random, so a nickname cannot be matched to an account, an email
+     or the name shown on lecture comments. */
+  var BOARD = 'cv', me = null, boardTab = 'week', boardAll = false, boardList = [], boardForm = false, boardTimer = null, boardSeq = 0, boardErr = '';
+  function bDoc(kind, id) { return fb.f.doc(fb.db, 'boards', BOARD, kind, id); }
+  function monday() { var d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d; }
+  function weekKey() { var d = monday(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function myScore() {
+    var from = monday(), n = 0, w = 0;
+    rows.forEach(function (li) { if (!done[li.id]) return; n++; if (doneAt[li.id] && doneAt[li.id] >= from) w++; });
+    return { n: n, w: w, wk: weekKey() };
+  }
+  function boardShow(on) { $('board').hidden = !on; document.body.classList.toggle('has-board', on); }   // its links hide with it
+  function boardReset() {
+    clearTimeout(boardTimer); boardSeq++;
+    me = null; boardList = []; boardForm = false; boardErr = '';
+    if ($('board')) { boardShow(false); $('board-seg').hidden = false; $('board-body').innerHTML = ''; }
+  }
+  function boardInit() {
+    if (!fb || !user || !$('board')) return;
+    var seq = boardSeq;
+    fb.f.getDoc(bDoc('keys', user.uid)).then(function (k) {
+      if (!k.exists()) return null;
+      var id = k.data().id;
+      return fb.f.getDoc(bDoc('players', id)).then(function (p) { return { id: id, nick: p.exists() ? p.data().nick : '', saved: p.exists() ? p.data() : null }; });
+    }).then(function (m) {
+      if (seq !== boardSeq) return;
+      me = m;
+      boardShow(true);
+      var s = myScore();
+      if (me && me.nick && (me.saved.n !== s.n || me.saved.w !== s.w || me.saved.wk !== s.wk)) return boardSave().then(boardLoad);
+      return boardLoad();
+    }).catch(function () {                                  // rules not published yet, or offline: students see no leaderboard
+      if (seq !== boardSeq || !isTeacher()) return;
+      boardShow(true); $('board-seg').hidden = true;
+      $('board-body').innerHTML = '<p class="board-note">Only you can see this. The leaderboard is waiting for its database rule: publish it in the Firebase console, then reload.</p>';
+    });
+  }
+  function boardLoad() {
+    var F = fb.f, col = F.collection(fb.db, 'boards', BOARD, 'players'), seq = boardSeq, tab = boardTab;
+    return F.getDocs(tab === 'week' ? F.query(col, F.where('wk', '==', weekKey()), F.limit(300)) : F.query(col, F.orderBy('n', 'desc'), F.limit(100))).then(function (snap) {
+      if (seq !== boardSeq || tab !== boardTab) return;
+      boardList = [];
+      snap.forEach(function (d) { var v = d.data(), s = tab === 'week' ? v.w : v.n; if (s > 0) boardList.push({ id: d.id, nick: String(v.nick || ''), s: s, n: v.n }); });
+      boardList.sort(function (a, b) { return b.s - a.s || b.n - a.n || (a.nick < b.nick ? -1 : 1); });
+      boardList.forEach(function (p, i) { p.rank = i && boardList[i - 1].s === p.s ? boardList[i - 1].rank : i + 1; });   // equal scores share a place
+      boardPaint();
+    }).catch(function () { if (seq === boardSeq) { boardErr = 'Could not load the leaderboard. Please try again later.'; boardPaint(); } });
+  }
+  // a small symmetric pixel creature drawn from the entry's random id
+  function critter(id) {
+    var h = 2166136261, i, x, y, out = '';
+    for (i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619) >>> 0;
+    var color = ['#e2917b', '#8fcaa4', '#ecc277', '#8fb4d9', '#d79bb8', '#b9a5e0'][h % 6];
+    for (y = 0; y < 5; y++) for (x = 0; x < 3; x++) {
+      h = (Math.imul(h, 1664525) + 1013904223) >>> 0;
+      if (h >>> 31 || (x === 2 && y > 0 && y < 4)) out += '<path d="M' + x + ' ' + y + 'h1v1h-1z"/>' + (x < 2 ? '<path d="M' + (4 - x) + ' ' + y + 'h1v1h-1z"/>' : '');
+    }
+    return '<svg viewBox="0 0 5 5" shape-rendering="crispEdges" style="fill:' + color + '" aria-hidden="true">' + out + '<path fill="#1a1714" d="M1.250 1.500h.6v.6h-.6zM3.150 1.500h.6v.6h-.6z"/></svg>';
+  }
+  function boardRow(p) {
+    var mine = me && me.nick && p.id === me.id;
+    return '<li class="bl' + (p.rank <= 3 ? ' top' : '') + (p.rank === 1 ? ' first' : '') + (mine ? ' me-row' : '') + '"><span class="bl-r"><span class="sr">Place </span>' + p.rank + '</span><span class="bl-a">' + critter(p.id) + '</span>' +
+      '<span class="bl-n">' + esc(p.nick) + (mine ? '<small>You</small>' : '') + '</span>' +
+      (isTeacher() && !mine ? '<button type="button" class="txt" data-board="remove" data-id="' + esc(p.id) + '" aria-label="Remove ' + esc(p.nick) + '">Remove</button>' : '') +
+      '<span class="bl-s">' + p.s + '<span class="sr"> worksheets</span></span></li>';
+  }
+  function boardPaint() {
+    [].forEach.call(document.querySelectorAll('#board-seg button'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-b') === boardTab)); });
+    var joined = !!(me && me.nick), mine = joined && boardList.filter(function (p) { return p.id === me.id; })[0];
+    var shown = boardList.slice(0, boardAll ? 50 : 5), html = '';
+    if (shown.length) html += '<ol class="board-list">' + shown.map(boardRow).join('') + (mine && shown.indexOf(mine) === -1 ? boardRow(mine) : '') + '</ol>';
+    var ahead = mine && boardList.filter(function (p) { return p.s > mine.s; }).pop();
+    html += '<p class="board-note">' + (boardErr ? esc(boardErr)
+      : !boardList.length ? (boardTab === 'week' ? 'Nobody has scored this week yet. Finish one worksheet to take first place.' : 'No scores yet.')
+      : !joined ? '' : !mine ? 'Finish one worksheet to get on the board' + (boardTab === 'week' ? ' this week.' : '.')
+      : ahead ? (ahead.s - mine.s + 1) + ' more to pass ' + esc(ahead.nick) + '.' : 'You are in first place!') + '</p>';
+    if (!joined || boardForm) {
+      html += '<form class="board-join" id="board-form">' + (joined ? '' : '<p>Join with a nickname. Others see only your nickname and score, never your name or email.</p>') +
+        '<label for="nick">Nickname</label><div class="board-row"><input id="nick" maxlength="16" autocomplete="off" autocapitalize="words" spellcheck="false" aria-describedby="nick-err" value="' + esc(joined ? me.nick : randomNick()) + '">' +
+        '<button type="submit" class="btn btn-solid">' + (joined ? 'Save' : 'Join') + '</button></div><p class="board-err" id="nick-err" role="alert"></p>' +
+        '<div class="board-foot"><button type="button" class="txt" data-board="shuffle">Surprise me</button>' + (joined ? '<button type="button" class="txt" data-board="cancel">Cancel</button><button type="button" class="txt" data-board="leave">Leave the leaderboard</button>' : '') + '</div></form>';
+    }
+    html += '<div class="board-foot">' + (boardList.length > 5 ? '<button type="button" class="txt" data-board="more">' + (boardAll ? 'Show less' : 'Show top 50') + '</button>' : '') +
+      (joined && !boardForm ? '<button type="button" class="txt" data-board="edit">Change nickname</button>' : '') + '</div>';
+    $('board-body').innerHTML = html;
+  }
+  function randomNick() {
+    function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
+    return pick(['Pixel', 'Turbo', 'Cosmic', 'Neon', 'Sigma', 'Quiet', 'Lucky', 'Hyper']) + ' ' + pick(['Otter', 'Panda', 'Falcon', 'Tiger', 'Gecko', 'Koala', 'Comet', 'Kernel']);
+  }
+  function nickError(v) {
+    if (v.length < 2) return 'Use at least 2 characters.';
+    var ok; try { ok = new RegExp('^[\\p{L}\\p{M}\\p{N} _-]+$', 'u').test(v); } catch (e) { ok = /^[\w -]+$/.test(v); }
+    if (!ok) return 'Use letters, numbers, spaces, - or _ only.';
+    var flat = function (x) { return String(x || '').toLowerCase().replace(/[\s._-]/g, ''); }, n = flat(v), box = flat((user.email || '').split('@')[0]);
+    if (n === flat(user.displayName) || (box.length > 3 && n.indexOf(box) !== -1)) return 'Pick something that is not your real name or email.';
+    return '';
+  }
+  function randomId() {
+    var a = new Uint8Array(20), c = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    crypto.getRandomValues(a);
+    return [].map.call(a, function (b) { return c[b & 63]; }).join('').replace(/^[_-]/, 'x');
+  }
+  function boardSave() {
+    var s = myScore();
+    return fb.f.setDoc(bDoc('players', me.id), { nick: me.nick, n: s.n, w: s.w, wk: s.wk });
+  }
+  function boardSync() {                                    // after ticking: save once things settle
+    if (!me || !me.nick) return;
+    clearTimeout(boardTimer);
+    boardTimer = setTimeout(function () { boardSave().then(boardLoad).catch(function () {}); }, 1200);
+  }
+  function boardJoin() {
+    var v = $('nick').value.trim().replace(/\s+/g, ' '), err = nickError(v);
+    $('nick-err').textContent = err;
+    if (err) { $('nick').focus(); return; }
+    var btn = $('board-form').querySelector('[type=submit]'), s = myScore(), old = me, seq = boardSeq;
+    btn.disabled = true;
+    var batch = fb.f.writeBatch(fb.db), next = { id: me ? me.id : randomId(), nick: v };
+    if (!me) batch.set(bDoc('keys', user.uid), { id: next.id });
+    batch.set(bDoc('players', next.id), { nick: v, n: s.n, w: s.w, wk: s.wk });
+    batch.commit().then(function () {
+      if (seq !== boardSeq) return;
+      me = next; boardForm = false; boardErr = '';
+      if (!old || !old.nick) buddy('Welcome to the board, ' + v + '!', 'happy');
+      return boardLoad();
+    }).catch(function () { if ($('nick-err')) { $('nick-err').textContent = 'That did not save. Please try again.'; btn.disabled = false; } });
+  }
+  function boardAct(what, el) {
+    if (what === 'more') { boardAll = !boardAll; boardPaint(); }
+    else if (what === 'edit' || what === 'cancel') { boardForm = what === 'edit'; boardPaint(); if (boardForm) $('nick').focus(); }
+    else if (what === 'shuffle') { $('nick').value = randomNick(); $('nick-err').textContent = ''; }
+    else if (what === 'leave') {
+      if (!window.confirm('Leave the leaderboard? Your nickname and score will be deleted from it. Your ticks stay saved.')) return;
+      clearTimeout(boardTimer);
+      var batch = fb.f.writeBatch(fb.db);
+      batch.delete(bDoc('players', me.id)); batch.delete(bDoc('keys', user.uid));
+      batch.commit().then(function () { me = null; boardForm = false; return boardLoad(); })
+        .catch(function () { if ($('nick-err')) $('nick-err').textContent = 'That did not work. Please try again.'; });
+    } else if (what === 'remove') {
+      if (!window.confirm('Remove this nickname from the leaderboard?')) return;
+      fb.f.deleteDoc(bDoc('players', el.getAttribute('data-id'))).then(boardLoad).catch(function () { boardErr = 'Could not remove that nickname.'; boardPaint(); });
+    }
+  }
+  document.addEventListener('submit', function (e) { if (e.target.id === 'board-form') { e.preventDefault(); boardJoin(); } });
+
+  /* ================= bottom tabs: highlight the section on screen ================= */
+  (function () {
+    var links = [].slice.call(document.querySelectorAll('#tabs a[href^="#"]')), queued = false;
+    function mark() {
+      queued = false;
+      var cur = links[0], end = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 60;
+      links.forEach(function (a) { var el = document.querySelector(a.getAttribute('href')); if (el && !el.hidden && (end && window.scrollY > 0 || el.getBoundingClientRect().top < window.innerHeight * .4)) cur = a; });
+      links.forEach(function (a) { if (a === cur) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); });
+    }
+    window.addEventListener('scroll', function () { if (!queued) { queued = true; requestAnimationFrame(mark); } }, { passive: true });
+  })();
 
   render();
   route();
