@@ -1041,10 +1041,10 @@
       var s = myScore();
       if (me && me.nick && (me.saved.n !== s.n || me.saved.w !== s.w || me.saved.wk !== s.wk)) return boardSave().then(boardLoad);
       return boardLoad();
-    }).catch(function () {                                  // rules not published yet, or offline: students see no leaderboard
-      if (seq !== boardSeq || !isTeacher()) return;
+    }).catch(function (e) {                                 // database rule not published yet: say so; offline: stay hidden
+      if (seq !== boardSeq || !e || e.code !== 'permission-denied') return;
       boardShow(true); $('board-seg').hidden = true;
-      $('board-body').innerHTML = '<p class="board-note">Only you can see this. The leaderboard is waiting for its database rule: publish it in the Firebase console, then reload.</p>';
+      $('board-body').innerHTML = '<p class="board-note">Coming soon. Pick a nickname and see the top 10 learners here.</p>';
     });
   }
   function boardLoad() {
@@ -1079,7 +1079,7 @@
   function boardPaint() {
     [].forEach.call(document.querySelectorAll('#board-seg button'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-b') === boardTab)); });
     var joined = !!(me && me.nick), mine = joined && boardList.filter(function (p) { return p.id === me.id; })[0];
-    var shown = boardList.slice(0, boardAll ? 50 : 5), html = '';
+    var shown = boardList.slice(0, boardAll ? 50 : 10), html = '';
     if (shown.length) html += '<ol class="board-list">' + shown.map(boardRow).join('') + (mine && shown.indexOf(mine) === -1 ? boardRow(mine) : '') + '</ol>';
     var ahead = mine && boardList.filter(function (p) { return p.s > mine.s; }).pop();
     html += '<p class="board-note">' + (boardErr ? esc(boardErr)
@@ -1092,7 +1092,7 @@
         '<button type="submit" class="btn btn-solid">' + (joined ? 'Save' : 'Join') + '</button></div><p class="board-err" id="nick-err" role="alert"></p>' +
         '<div class="board-foot"><button type="button" class="txt" data-board="shuffle">Surprise me</button>' + (joined ? '<button type="button" class="txt" data-board="cancel">Cancel</button><button type="button" class="txt" data-board="leave">Leave the leaderboard</button>' : '') + '</div></form>';
     }
-    html += '<div class="board-foot">' + (boardList.length > 5 ? '<button type="button" class="txt" data-board="more">' + (boardAll ? 'Show less' : 'Show top 50') + '</button>' : '') +
+    html += '<div class="board-foot">' + (boardList.length > 10 ? '<button type="button" class="txt" data-board="more">' + (boardAll ? 'Show top 10' : 'Show top 50') + '</button>' : '') +
       (joined && !boardForm ? '<button type="button" class="txt" data-board="edit">Change nickname</button>' : '') + '</div>';
     $('board-body').innerHTML = html;
   }
