@@ -59,12 +59,12 @@
   }
 
   function onUser(u) {
-    user = u; done = {}; note = '';
+    user = u; done = {}; doneAt = {}; note = '';
     if (!u) { reacts = {}; repaintPlayers(); ready = true; render(); return; }
     ready = false; render();
     fb.f.getDoc(userRef()).then(function (snap) {
       var data = snap.exists() ? snap.data() : {};
-      Object.keys(data.done || {}).forEach(function (k) { done[k] = true; });
+      Object.keys(data.done || {}).forEach(function (k) { done[k] = true; var t = when(data.done[k]); if (t) doneAt[k] = t; });
       reacts = {}; Object.keys(data.reacts || {}).forEach(function (k) { reacts[k] = true; });
       repaintPlayers();
       var p = { name: u.displayName || '', email: u.email || '', photo: u.photoURL || '', lastSeen: fb.f.serverTimestamp() };
@@ -93,7 +93,7 @@
   function signOut() { closeMenu(); if (fb) fb.a.signOut(fb.auth); }
 
   function setDone(id, on) {
-    if (on) done[id] = true; else delete done[id];
+    if (on) { done[id] = true; doneAt[id] = new Date(); } else { delete done[id]; delete doneAt[id]; }
     if (cloud && user && fb) {
       var d = { done: {} };
       d.done[id] = on ? fb.f.serverTimestamp() : fb.f.deleteField();
@@ -107,6 +107,27 @@
     if (on) track('done-' + id, 'Done: ' + id);
     render();
     if (on) cheerDone(id); else if (rowBuddy && rowBuddy.parentNode && rowBuddy.parentNode.id === id) clearRowBuddy();
+  }
+  /* This week, Monday to Sunday: a dot lights up on each day a worksheet was finished. */
+  var doneAt = {};
+  function renderWeek(show) {
+    var box = $('week');
+    if (!box) return;
+    box.hidden = !show;
+    if (!show) return;
+    var on = {}, count = 0;
+    rows.forEach(function (li) { if (doneAt[li.id]) on[doneAt[li.id].toDateString()] = 1; });
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    var html = '';
+    for (var i = 0; i < 7; i++) {
+      var d = new Date(today); d.setDate(d.getDate() - (today.getDay() + 6) % 7 + i);
+      var hit = !!on[d.toDateString()], now = d.getTime() === today.getTime();
+      if (hit) count++;
+      html += '<li class="' + (hit ? 'hit' : '') + (now ? ' now' : '') + '"><i aria-hidden="true">' + (hit ? '✓' : '') + '</i><span aria-hidden="true">' + 'MTWTFSS'[i] + '</span></li>';
+    }
+    var line = on[today.toDateString()] ? (count > 1 ? count + ' learning days this week. Lovely!' : 'You learned something today!')
+      : count ? count + (count === 1 ? ' learning day' : ' learning days') + ' this week. Ten minutes adds another.' : 'Ten minutes today lights your first dot.';
+    box.innerHTML = '<ol aria-hidden="true">' + html + '</ol><p>' + line + '</p>';
   }
   function toggleDone(id) {
     if (cloud && !user) { signIn(); return; }      // the checklist belongs to a Google account
@@ -436,6 +457,7 @@
         go.innerHTML = (nDone ? 'Continue' : 'Start') + ': <span>' + esc(num(next)) + ' ' + esc(title(next)) + '</span> →';
       } else go.hidden = true;
     }
+    renderWeek(tracking && !!user);
     // module cards: how much of each module is done
     [].forEach.call(document.querySelectorAll('.modcard'), function (c) {
       var m = $(c.getAttribute('data-mod'));

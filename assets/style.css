@@ -796,3 +796,15 @@ body { background: var(--bg); color: var(--ink); }
 /* a topic with several sheets: small kicker above each sheet's title */
 .ws-part { display: block; font-size: .72rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted, #8a8172); margin-bottom: 2px; }
 .ws-sub .ws-no { font-size: 1rem; }
+
+/* this week's learning days, in the progress panel */
+.week { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 16px; }
+.week[hidden] { display: none; }
+.week ol { display: flex; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.week li { display: grid; justify-items: center; gap: 2px; font-size: .74rem; font-weight: 600; color: var(--muted); }
+.week i { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--track); font-style: normal; font-size: .9rem; }
+.week .hit i { background: var(--ok); color: var(--surface); }
+.week .now i { outline: 2px solid var(--ok); outline-offset: 2px; }
+.week .now { color: var(--ink); }
+.week p { margin: 0; font-size: .92rem; }
+@media (max-width: 600px) { .week ol { gap: 5px; } .week i { width: 26px; height: 26px; } }
