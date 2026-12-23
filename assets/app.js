@@ -1008,10 +1008,14 @@
   });
 
   /* ================= Leaderboard: nicknames only, joining is optional =================
-     boards/cv/players/{random id}: { nick, n, w, wk }  what other students can read
-     boards/cv/keys/{uid}: { id }                       private: which entry is mine
-     The entry's id is random, so a nickname cannot be matched to an account, an email
-     or the name shown on lecture comments. */
+     boards/cv/players/{Pixel-Otter}: { n, w, wk }  what other students can read
+     boards/cv/keys/{uid}: { id }                   private: which entry is mine
+     The nickname IS the entry's address, so two students can never hold the same one. Names are
+     built only from the two word lists below; the database rules hold the same lists, so nobody
+     can write their own. Keep both in step (leaderboard.rules). */
+  var NICK_A = 'Pixel Turbo Cosmic Neon Sigma Lucky Hyper Quiet Brave Clever Solar Lunar Swift Sunny Mighty Gentle Golden Silver Crimson Atomic Magic Rapid Electric Curious'.split(' ');
+  var NICK_B = 'Otter Panda Falcon Tiger Gecko Koala Comet Kernel Dolphin Penguin Fox Owl Lynx Turtle Robin Rocket Vector Tensor Matrix Photon Quasar Nebula Dragon Phoenix Badger Heron Lemur Bison Raven Orca Sparrow Puffin'.split(' ');
+  var nickOpts = [], nickSeq = 0;
   var BOARD = 'cv', me = null, boardTab = 'week', boardAll = false, boardList = [], boardForm = false, boardTimer = null, boardSeq = 0, boardErr = '';
   function bDoc(kind, id) { return fb.f.doc(fb.db, 'boards', BOARD, kind, id); }
   function monday() { var d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d; }
@@ -1024,7 +1028,7 @@
   function boardShow(on) { $('board').hidden = !on; document.body.classList.toggle('has-board', on); }   // its links hide with it
   function boardReset() {
     clearTimeout(boardTimer); boardSeq++;
-    me = null; boardList = []; boardForm = false; boardErr = '';
+    me = null; boardList = []; boardForm = false; boardErr = ''; nickOpts = []; nickSeq++;
     if ($('board')) { boardShow(false); $('board-seg').hidden = false; $('board-body').innerHTML = ''; }
   }
   function boardInit() {
@@ -1033,7 +1037,7 @@
     fb.f.getDoc(bDoc('keys', user.uid)).then(function (k) {
       if (!k.exists()) return null;
       var id = k.data().id;
-      return fb.f.getDoc(bDoc('players', id)).then(function (p) { return { id: id, nick: p.exists() ? p.data().nick : '', saved: p.exists() ? p.data() : null }; });
+      return fb.f.getDoc(bDoc('players', id)).then(function (p) { var on = p.exists() && !p.data().off; return { id: id, nick: on ? nickOf(id) : '', saved: on ? p.data() : null }; });
     }).then(function (m) {
       if (seq !== boardSeq) return;
       me = m;
@@ -1041,7 +1045,7 @@
       var s = myScore();
       if (me && me.nick && (me.saved.n !== s.n || me.saved.w !== s.w || me.saved.wk !== s.wk)) return boardSave().then(boardLoad);
       return boardLoad();
-    }).catch(function (e) {                                 // database rule not published yet: say so; offline: stay hidden
+    }).then(function () { if (seq === boardSeq && location.hash === '#board') $('board').scrollIntoView(); }).catch(function (e) {                                 // database rule not published yet: say so; offline: stay hidden
       if (seq !== boardSeq || !e || e.code !== 'permission-denied') return;
       boardShow(true); $('board-seg').hidden = true;
       $('board-body').innerHTML = '<p class="board-note">Coming soon. Pick a nickname and see the top 10 learners here.</p>';
@@ -1052,7 +1056,7 @@
     return F.getDocs(tab === 'week' ? F.query(col, F.where('wk', '==', weekKey()), F.limit(300)) : F.query(col, F.orderBy('n', 'desc'), F.limit(100))).then(function (snap) {
       if (seq !== boardSeq || tab !== boardTab) return;
       boardList = [];
-      snap.forEach(function (d) { var v = d.data(), s = tab === 'week' ? v.w : v.n; if (s > 0) boardList.push({ id: d.id, nick: String(v.nick || ''), s: s, n: v.n }); });
+      snap.forEach(function (d) { var v = d.data(), s = tab === 'week' ? v.w : v.n; if (s > 0) boardList.push({ id: d.id, nick: nickOf(d.id), s: s, n: v.n }); });
       boardList.sort(function (a, b) { return b.s - a.s || b.n - a.n || (a.nick < b.nick ? -1 : 1); });
       boardList.forEach(function (p, i) { p.rank = i && boardList[i - 1].s === p.s ? boardList[i - 1].rank : i + 1; });   // equal scores share a place
       boardPaint();
@@ -1088,34 +1092,46 @@
       : ahead ? (ahead.s - mine.s + 1) + ' more to pass ' + esc(ahead.nick) + '.' : 'You are in first place!') + '</p>';
     if (!joined || boardForm) {
       html += '<form class="board-join" id="board-form">' + (joined ? '' : '<p>Join with a nickname. Others see only your nickname and score, never your name or email.</p>') +
-        '<label for="nick">Nickname</label><div class="board-row"><input id="nick" maxlength="16" autocomplete="off" autocapitalize="words" spellcheck="false" aria-describedby="nick-err" value="' + esc(joined ? me.nick : randomNick()) + '">' +
-        '<button type="submit" class="btn btn-solid">' + (joined ? 'Save' : 'Join') + '</button></div><p class="board-err" id="nick-err" role="alert"></p>' +
-        '<div class="board-foot"><button type="button" class="txt" data-board="shuffle">Surprise me</button>' + (joined ? '<button type="button" class="txt" data-board="cancel">Cancel</button><button type="button" class="txt" data-board="leave">Leave the leaderboard</button>' : '') + '</div></form>';
+        '<fieldset class="nicks" id="nicks"></fieldset><p class="board-err" id="nick-err" role="alert"></p>' +
+        '<div class="board-row"><button type="submit" class="btn btn-solid">' + (joined ? 'Save' : 'Join') + '</button><button type="button" class="btn btn-ghost" data-board="shuffle">Show other names</button></div>' +
+        (joined ? '<div class="board-foot"><button type="button" class="txt" data-board="cancel">Cancel</button><button type="button" class="txt" data-board="leave">Leave the leaderboard</button></div>' : '') + '</form>';
     }
     html += '<div class="board-foot">' + (boardList.length > 10 ? '<button type="button" class="txt" data-board="more">' + (boardAll ? 'Show top 10' : 'Show top 50') + '</button>' : '') +
       (joined && !boardForm ? '<button type="button" class="txt" data-board="edit">Change nickname</button>' : '') + '</div>';
+    var picked = nickPicked();
     $('board-body').innerHTML = html;
+    if ($('nicks')) { if (nickOpts.length) nickPaint(picked); else nickLoad(); }
   }
-  function randomNick() {
+  function nickOf(id) { return String(id).replace(/-/g, ' '); }
+  function randomNick(numbered) {
     function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
-    return pick(['Pixel', 'Turbo', 'Cosmic', 'Neon', 'Sigma', 'Quiet', 'Lucky', 'Hyper']) + ' ' + pick(['Otter', 'Panda', 'Falcon', 'Tiger', 'Gecko', 'Koala', 'Comet', 'Kernel']);
+    return pick(NICK_A) + '-' + pick(NICK_B) + (numbered ? '-' + (2 + Math.floor(Math.random() * 98)) : '');
   }
-  function nickError(v) {
-    if (v.length < 2) return 'Use at least 2 characters.';
-    var ok; try { ok = new RegExp('^[\\p{L}\\p{M}\\p{N} _-]+$', 'u').test(v); } catch (e) { ok = /^[\w -]+$/.test(v); }
-    if (!ok) return 'Use letters, numbers, spaces, - or _ only.';
-    var flat = function (x) { return String(x || '').toLowerCase().replace(/[\s._-]/g, ''); }, n = flat(v), box = flat((user.email || '').split('@')[0]);
-    if (n === flat(user.displayName) || (box.length > 3 && n.indexOf(box) !== -1)) return 'Pick something that is not your real name or email.';
-    return '';
+  function nickPicked() { var p = document.querySelector('#nicks input:checked'); return p ? p.value : ''; }
+  // offer six names that nobody holds; a number is added only once plain names run short
+  function nickLoad() {
+    var seq = ++nickSeq, free = [], tried = {};
+    nickOpts = [];
+    nickPaint();
+    (function round(k) {
+      var batch = [];
+      while (batch.length < 6 - free.length) { var c = randomNick(k > 0); if (!tried[c]) { tried[c] = true; batch.push(c); } }
+      return Promise.all(batch.map(function (c) { return fb.f.getDoc(bDoc('players', c)).then(function (d) { if (!d.exists()) free.push(c); }); }))
+        .then(function () { return free.length < 6 && k < 4 ? round(k + 1) : null; });
+    })(0).then(function () {
+      if (seq !== nickSeq) return;
+      nickOpts = free; nickPaint();
+    }).catch(function () { if (seq === nickSeq && $('nick-err')) $('nick-err').textContent = 'Could not load names. Please try again.'; });
   }
-  function randomId() {
-    var a = new Uint8Array(20), c = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-    crypto.getRandomValues(a);
-    return [].map.call(a, function (b) { return c[b & 63]; }).join('').replace(/^[_-]/, 'x');
+  function nickPaint(picked) {
+    if (!$('nicks')) return;
+    $('nicks').innerHTML = '<legend>Pick a nickname</legend>' + (nickOpts.length ? nickOpts.map(function (id) {
+      return '<label><input type="radio" name="nick" value="' + esc(id) + '"' + (id === picked ? ' checked' : '') + '><span>' + critter(id) + esc(nickOf(id)) + '</span></label>';
+    }).join('') : '<p class="board-note">Finding free names…</p>');
   }
   function boardSave() {
     var s = myScore();
-    return fb.f.setDoc(bDoc('players', me.id), { nick: me.nick, n: s.n, w: s.w, wk: s.wk });
+    return fb.f.setDoc(bDoc('players', me.id), { n: s.n, w: s.w, wk: s.wk });
   }
   function boardSync() {                                    // after ticking: save once things settle
     if (!me || !me.nick) return;
@@ -1123,35 +1139,42 @@
     boardTimer = setTimeout(function () { boardSave().then(boardLoad).catch(function () {}); }, 1200);
   }
   function boardJoin() {
-    var v = $('nick').value.trim().replace(/\s+/g, ' '), err = nickError(v);
-    $('nick-err').textContent = err;
-    if (err) { $('nick').focus(); return; }
+    var id = nickPicked();
+    $('nick-err').textContent = id ? '' : 'Tap a name to choose it.';
+    if (!id) return;
     var btn = $('board-form').querySelector('[type=submit]'), s = myScore(), old = me, seq = boardSeq;
     btn.disabled = true;
-    var batch = fb.f.writeBatch(fb.db), next = { id: me ? me.id : randomId(), nick: v };
-    if (!me) batch.set(bDoc('keys', user.uid), { id: next.id });
-    batch.set(bDoc('players', next.id), { nick: v, n: s.n, w: s.w, wk: s.wk });
+    clearTimeout(boardTimer);
+    var batch = fb.f.writeBatch(fb.db);                     // all or nothing: take the new name, give back the old one
+    batch.set(bDoc('keys', user.uid), { id: id });
+    batch.set(bDoc('players', id), { n: s.n, w: s.w, wk: s.wk });
+    if (old) batch.delete(bDoc('players', old.id));
     batch.commit().then(function () {
       if (seq !== boardSeq) return;
-      me = next; boardForm = false; boardErr = '';
-      if (!old || !old.nick) buddy('Welcome to the board, ' + v + '!', 'happy');
+      me = { id: id, nick: nickOf(id) }; boardForm = false; boardErr = ''; nickOpts = [];
+      if (!old || !old.nick) buddy('Welcome to the board, ' + me.nick + '!', 'happy');
       return boardLoad();
-    }).catch(function () { if ($('nick-err')) { $('nick-err').textContent = 'That did not save. Please try again.'; btn.disabled = false; } });
+    }).catch(function () {                                  // most likely someone took it a moment ago
+      if (seq !== boardSeq || !$('nick-err')) return;
+      btn.disabled = false;
+      nickLoad();
+      $('nick-err').textContent = 'That name could not be saved. Here are some new ones.';
+    });
   }
   function boardAct(what, el) {
     if (what === 'more') { boardAll = !boardAll; boardPaint(); }
-    else if (what === 'edit' || what === 'cancel') { boardForm = what === 'edit'; boardPaint(); if (boardForm) $('nick').focus(); }
-    else if (what === 'shuffle') { $('nick').value = randomNick(); $('nick-err').textContent = ''; }
+    else if (what === 'edit' || what === 'cancel') { boardForm = what === 'edit'; nickOpts = []; boardPaint(); }
+    else if (what === 'shuffle') { $('nick-err').textContent = ''; nickLoad(); }
     else if (what === 'leave') {
       if (!window.confirm('Leave the leaderboard? Your nickname and score will be deleted from it. Your ticks stay saved.')) return;
       clearTimeout(boardTimer);
       var batch = fb.f.writeBatch(fb.db);
       batch.delete(bDoc('players', me.id)); batch.delete(bDoc('keys', user.uid));
-      batch.commit().then(function () { me = null; boardForm = false; return boardLoad(); })
+      batch.commit().then(function () { me = null; boardForm = false; nickOpts = []; return boardLoad(); })
         .catch(function () { if ($('nick-err')) $('nick-err').textContent = 'That did not work. Please try again.'; });
     } else if (what === 'remove') {
       if (!window.confirm('Remove this nickname from the leaderboard?')) return;
-      fb.f.deleteDoc(bDoc('players', el.getAttribute('data-id'))).then(boardLoad).catch(function () { boardErr = 'Could not remove that nickname.'; boardPaint(); });
+      fb.f.setDoc(bDoc('players', el.getAttribute('data-id')), { n: 0, w: 0, wk: weekKey(), off: true }).then(boardLoad).catch(function () { boardErr = 'Could not remove that nickname.'; boardPaint(); });
     }
   }
   document.addEventListener('submit', function (e) { if (e.target.id === 'board-form') { e.preventDefault(); boardJoin(); } });
