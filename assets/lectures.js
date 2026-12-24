@@ -1,5 +1,5 @@
 /* 10-Minute Worksheets | Binary Star | (c) Ashwini Kumar Mathur
-   Lectures page: playlists by category, a player with a short quiz after every lecture,
+   Lectures page: a course catalogue (search, filters, cards), a map of stops for each course, a player with a short quiz after every lecture,
    a longer quiz per playlist, and Reels (vertical one-minute lectures with a question after each).
    Finished quizzes go to the teacher's Google Sheet (site-config "quizUrl": the Apps Script web app).
    Results wait in this browser until they have been delivered. */
@@ -44,12 +44,12 @@
         '<span class="lec-t">' + esc(v[0]) + '<small><span class="lec-l">' + esc(v[1]) + '</span><span class="lec-s"></span><span class="lec-k"></span></small></span></button></li>';
     }).join('');
   }
-  // what one step costs, instead of how many there are
-  function each(d) {
-    var t = [].map.call(d.querySelectorAll('.lec-b'), function (b) { return secs(DATA.v[b.getAttribute('data-v')][1]); }).sort(function (a, b) { return a - b; });
+  // what one step costs, instead of how many there are; t is a sorted list of seconds
+  function eachOf(t) {
     var lo = Math.max(1, Math.round(t[0] / 60)), hi = Math.max(1, Math.round(t[t.length - 1] / 60));
     return lo === hi ? 'About ' + lo + ' min each' : lo + ' to ' + hi + ' min each';
   }
+  function each(d) { return eachOf([].map.call(d.querySelectorAll('.lec-b'), function (b) { return secs(DATA.v[b.getAttribute('data-v')][1]); }).sort(function (a, b) { return a - b; })); }
   function slug(t) { return t.toLowerCase().replace(/[^a-z]+/g, '-'); }
   function series(id, title, about, l) {
     LISTS[id] = l;
@@ -59,12 +59,37 @@
       '<div class="lec-quiz"><div><strong>Quiz</strong><span>A short recap, no timer</span></div><button type="button" class="btn btn-solid" data-quiz="' + esc(id) + '" aria-label="Start quiz: ' + esc(l.t) + '">Start quiz</button></div>' +
       '<p class="lec-soon">Practice sheet <span>Coming soon</span></p></div></details>';
   }
+  // pixel signs for the subjects, drawn on a 7 x 7 grid
+  var SIGNS = {
+    maths: ['XXXXXXX', 'XX....X', '.XX....', '..XX...', '.XX....', 'XX....X', 'XXXXXXX'],
+    'machine-learning': ['......X', '......X', '...X..X', '...X..X', 'X..X..X', 'X..X..X', 'XXXXXXX'],
+    'deep-learning': ['..XXX..', 'XXXXXXX', '.......', 'XXXXXXX', '.......', 'XXXXXXX', '..XXX..'],
+    'computer-vision': ['..XXX..', '.X...X.', 'X..X..X', 'X.XXX.X', 'X..X..X', '.X...X.', '..XXX..'],
+    ai: ['...X...', '...X...', '..XXX..', 'XXXXXXX', '..XXX..', '...X...', '...X...'],
+    'full-course': ['XXXXXXX', 'XXXXXX.', 'XXXXX..', 'XXXXXX.', 'XXXXXXX', 'X......', 'X......']
+  };
+  function sign(cat) {
+    var d = '';
+    (SIGNS[cat] || SIGNS.ai).forEach(function (row, y) { for (var x = 0; x < 7; x++) if (row[x] === 'X') d += 'M' + x + ' ' + y + 'h1v1h-1z'; });
+    return '<span class="sign"><svg viewBox="0 0 7 7" width="21" height="21" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="' + d + '"/></svg></span>';
+  }
+  var COURSES = [], CATS = [];
   function draw() {
-    $('cats').innerHTML = DATA.g.map(function (g) { return '<a href="#' + slug(g.t) + '"><i aria-hidden="true"></i><span>' + esc(g.t) + '</span><small></small></a>'; }).join('');
+    DATA.g.forEach(function (g) {
+      var cat = slug(g.t);
+      CATS.push({ id: cat, t: g.t });
+      g.l.forEach(function (l) {
+        var t = l.v.map(function (v) { return secs(DATA.v[v][1]); }).sort(function (a, b) { return a - b; });
+        COURSES.push({ id: l.id, t: l.t, d: l.d, cat: cat, subject: g.t, ids: l.v, n: COURSES.length, each: eachOf(t), time: t.reduce(function (a, b) { return a + b; }, 0),
+          len: t[t.length >> 1] < 210 ? 'short' : 'long', text: [l.t, l.d, g.t].concat((l.s || []).map(function (p) { return p[0]; })).join(' ').toLowerCase(),
+          reels: (l.s || [null]).map(function (p, k) { return [p ? l.id + '.' + k : l.id, p ? p[1].map(function (n) { return l.v[n]; }) : l.v]; }).filter(function (x) { return x[1].some(isReel); }).map(function (x) { return x[0]; }) });
+      });
+    });
+    $('cats').innerHTML = [{ id: '', t: 'All' }].concat(CATS).map(function (c) { return '<button type="button" data-cat="' + c.id + '" aria-pressed="false"><i aria-hidden="true"></i><span>' + esc(c.t) + '</span><small></small></button>'; }).join('');
     $('lists').innerHTML = DATA.g.map(function (g) {
-      return '<section class="track" data-cat="' + slug(g.t) + '"><h2>' + esc(g.t) + '</h2>' + g.l.map(function (l) {
-        if (!l.s) return '<div class="series">' + series(l.id, l.t, l.d, l) + '</div>';
-        return '<div class="series"><div class="series-h"><strong>' + esc(l.t) + '</strong><span>' + esc(l.d) + '</span></div>' + l.s.map(function (p, i) {
+      return '<section class="track" data-cat="' + slug(g.t) + '">' + g.l.map(function (l) {
+        if (!l.s) return '<div class="series solo" data-course="' + esc(l.id) + '">' + series(l.id, l.t, '', l) + '</div>';
+        return '<div class="series" data-course="' + esc(l.id) + '">' + l.s.map(function (p, i) {
           var ids = p[1].map(function (n) { return l.v[n]; }), qs = {};
           ids.forEach(function (id) { LQ[id].split(' ').forEach(function (q) { qs[q] = 1; }); });
           qs = Object.keys(qs);
@@ -72,6 +97,11 @@
         }).join('') + '</div>';
       }).join('') + '</section>';
     }).join('');
+    function tick(k, v, t) { return '<label class="ff-o"><input type="checkbox" name="' + k + '" value="' + v + '"><i aria-hidden="true"></i><span>' + t + '</span></label>'; }
+    function flip(k, t, note) { return '<label class="ff-o ff-t"><input type="checkbox" role="switch" name="' + k + '" value="1"><span>' + t + '<small>' + note + '</small></span><i aria-hidden="true"></i></label>'; }
+    $('ff').innerHTML = '<div class="ff-g">' + flip('mine', 'My courses', 'Ones you have started') + flip('reels', 'With Reels', 'One-minute videos inside') + '</div>' +
+      '<fieldset class="ff-g"><legend>Subject</legend>' + CATS.map(function (c) { return tick('subject', c.id, esc(c.t)); }).join('') + '</fieldset>' +
+      '<fieldset class="ff-g"><legend>Lecture length</legend>' + tick('length', 'short', 'Up to 3 minutes') + tick('length', 'long', 'Longer') + '</fieldset>';
   }
 
   // where this student has been: a stop is reached when its video ends or its quiz is finished
@@ -84,54 +114,198 @@
     return acct === 'wait' && !!saved && (!user || saved === user.uid);
   }
   function lockedLi(li) { return li.classList.contains('far') && !subscribed(); }
+  var prog = {}, nextIn = {};                          // per course: stops reached, and the next open stop
   function paintMap() {
     var trail = lsGet(trailKey(), {}), top = lsGet(bestKey(), {}), all = subscribed();
-    function been(b) { var v = b.getAttribute('data-v'); return !!(trail[v] || top[v]); }
-    cur = null;
     [].forEach.call($('lists').querySelectorAll('.here'), function (e) { e.remove(); });
     [].forEach.call(document.querySelectorAll('.track'), function (t, gi) {
-      var mine = t.getAttribute('data-cat') === curCat, ids = {}, got = {}, first = null;
-      [].forEach.call(t.querySelectorAll('details'), function (d) {
-        var bs = d.querySelectorAll('.lec-b'), n = 0, prev = false;
-        [].forEach.call(bs, function (b) {
-          var li = b.parentNode, lock = li.classList.contains('far') && !all, ok = been(b), v = b.getAttribute('data-v');
-          ids[v] = 1; if (ok) { got[v] = 1; n++; }
-          li.classList.toggle('been', ok); li.classList.toggle('from', prev); li.classList.toggle('locked', lock);
-          b.querySelector('.lec-k').textContent = lock ? 'Locked' : '';
-          if (!ok && !lock && !first) first = b;
-          prev = ok;
+      var x = 0, y = 0;
+      [].forEach.call(t.querySelectorAll('.series'), function (s) {
+        var id = s.getAttribute('data-course'), ids = {}, got = {}, first = null;
+        [].forEach.call(s.querySelectorAll('details'), function (d) {
+          var bs = d.querySelectorAll('.lec-b'), n = 0, prev = false;
+          [].forEach.call(bs, function (b) {
+            var li = b.parentNode, lock = li.classList.contains('far') && !all, v = b.getAttribute('data-v'), ok = !!(trail[v] || top[v]);
+            ids[v] = 1; if (ok) { got[v] = 1; n++; }
+            li.classList.toggle('been', ok); li.classList.toggle('from', prev); li.classList.toggle('locked', lock);
+            b.querySelector('.lec-k').textContent = lock ? 'Locked' : '';
+            if (!ok && !lock && !first) first = b;
+            prev = ok;
+          });
+          var gate = d.querySelector('.toll'); if (gate) gate.hidden = all;
+          d.querySelector('.reached').textContent = !n ? each(d) : n === bs.length ? 'All done' : n + ' done';
+          d.querySelector('.module-head').style.setProperty('--pct', 100 * n / bs.length + '%');
         });
-        var gate = d.querySelector('.toll'); if (gate) gate.hidden = all;
-        d.querySelector('.reached').textContent = !n ? each(d) : n === bs.length ? 'All done' : n + ' done';
-        d.querySelector('.module-head').style.setProperty('--pct', 100 * n / bs.length + '%');
+        prog[id] = { done: Object.keys(got).length, all: Object.keys(ids).length };
+        nextIn[id] = first;
+        x += prog[id].done; y += prog[id].all;
       });
-      var a = $('cats').children[gi], x = Object.keys(got).length, y = Object.keys(ids).length;
+      var a = $('cats').children[gi + 1];
       a.querySelector('small').textContent = x === y ? 'All done' : x ? x + ' done' : '';
       a.classList.toggle('begun', x > 0); a.classList.toggle('full', x === y);
-      if (mine) cur = first;
     });
-    $('go').hidden = !cur;
-    var some = Object.keys(trail).length;
-    $('hello').textContent = some ? 'Welcome back' : 'One small step';
-    $('hello-p').textContent = some ? 'Ember is waiting at your next stop.' : 'Watch a short lecture, then solve 3 small questions.';
+    cur = course ? nextIn[course.id] : null;
     if (cur) {
-      $('go').querySelector('strong').textContent = DATA.v[cur.getAttribute('data-v')][0];
-      var e = ember('bit-sm'), w = document.createElement('span');
-      w.className = 'here'; w.appendChild(e); cur.querySelector('.stop').appendChild(w);
+      var w = document.createElement('span');
+      w.className = 'here'; w.appendChild(ember('bit-sm')); cur.querySelector('.stop').appendChild(w);
     }
-  }
-  function fresh() { return !lsGet('bs-met', 0) && !Object.keys(lsGet(trailKey(), {})).length; }
-  function welcome() {
-    var on = fresh() && !location.hash && !(user && subscribed());
-    document.body.classList.toggle('fresh', on);
-    if (!on || $('welcome').firstChild) return;
-    $('welcome').innerHTML = '<h2>Hi, I’m Ember. What sounds good today?</h2><p>Pick one. You can change your mind any time.</p>' +
-      [['reels:mix', 'Just show me a one-minute video'], ['maths', 'I’m new, start with the basics'], ['machine-learning', 'How machines learn'], ['computer-vision', 'How computers see']].map(function (x) {
-        return '<a class="pick" href="#' + x[0] + '">' + x[1] + '</a>'; }).join('') + '<a class="pick-all" href="#maths">Show me the whole map</a>';
+    if (course) courseHead(); else catalogue();
   }
   function openCurrent() {
-    var d = cur ? cur.closest('details') : document.querySelector('.track:not([hidden]) details');
+    var d = cur ? cur.closest('details') : seriesOf(course).querySelector('details');
     [].forEach.call(document.querySelectorAll('.track details'), function (x) { x.open = x === d; });
+  }
+
+  /* ================= the catalogue: search, filters and course cards =================
+     The address keeps the search and filters (#q=pca&subject=maths), so they can be shared.
+     #maths and the other subject names from the old map still work. */
+  var S = { q: '', subject: [], length: [], mine: false, reels: false, sort: '' }, course = null, lastView = '', catTop = 0;
+  function courseOf(id) { return COURSES.filter(function (c) { return c.id === id; })[0] || null; }
+  function seriesOf(c) { return $('lists').querySelector('.series[data-course="' + c.id + '"]'); }
+  function catId(id) { return CATS.some(function (c) { return c.id === id; }); }
+  function readView(h) {
+    var p = new URLSearchParams(catId(h) ? 'subject=' + h : h), sort = p.get('sort');
+    function list(k, ok) { return (p.get(k) || '').split(',').filter(ok); }
+    S = { q: (p.get('q') || '').slice(0, 80), subject: list('subject', catId), length: list('length', function (x) { return x === 'short' || x === 'long'; }),
+      mine: p.get('mine') === '1', reels: p.get('reels') === '1', sort: ['az', 'short', 'long'].indexOf(sort) > -1 ? sort : '' };
+  }
+  function viewHash() {
+    var p = new URLSearchParams();
+    if (S.q.trim()) p.set('q', S.q.trim());
+    ['subject', 'length'].forEach(function (k) { if (S[k].length) p.set(k, S[k].join(',')); });
+    ['mine', 'reels'].forEach(function (k) { if (S[k]) p.set(k, '1'); });
+    if (S.sort) p.set('sort', S.sort);
+    var t = p.toString().replace(/%2C/g, ',');
+    return t ? '#' + t : '';
+  }
+  function setView() {
+    lastView = viewHash();
+    history.replaceState(null, '', lastView || location.pathname + location.search);
+    catalogue();
+  }
+  function words() { return S.q.toLowerCase().split(/\s+/).filter(Boolean); }
+  function hasAll(text, ws) { return ws.every(function (w) { return text.indexOf(w) !== -1; }); }
+  // 0 title, 1 description or subject, 2 only a lecture inside, -1 no match
+  function look(c, ws) {
+    if (!ws.length) return { rank: 0, lecs: [] };
+    var lecs = c.ids.filter(function (id) { return hasAll(DATA.v[id][0].toLowerCase(), ws); });
+    return { rank: hasAll(c.t.toLowerCase(), ws) ? 0 : hasAll(c.text, ws) ? 1 : lecs.length ? 2 : -1, lecs: lecs };
+  }
+  function fits(c, ws, skip) {
+    return look(c, ws).rank > -1 && (skip === 'subject' || !S.subject.length || S.subject.indexOf(c.cat) > -1) && (skip === 'length' || !S.length.length || S.length.indexOf(c.len) > -1) &&
+      (skip === 'mine' || !S.mine || prog[c.id].done > 0) && (skip === 'reels' || !S.reels || c.reels.length > 0);
+  }
+  function lit(t, ws) {                                // the searched words, marked
+    if (!ws.length) return esc(t);
+    var re = new RegExp('(' + ws.map(function (w) { return w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|') + ')', 'ig');
+    return t.split(re).map(function (x, i) { return i % 2 ? '<mark>' + esc(x) + '</mark>' : esc(x); }).join('');
+  }
+  var SORTS = { az: function (a, b) { return a.t.localeCompare(b.t); }, short: function (a, b) { return a.time - b.time; }, 'long': function (a, b) { return b.time - a.time; } };
+  function cardOf(c, ws) {
+    var g = prog[c.id], full = g.done === g.all, lecs = look(c, ws).lecs.slice(0, 2);
+    return '<li class="cc' + (g.done ? ' begun' : '') + '" style="--pct:' + 100 * g.done / g.all + '%"><div class="cc-top">' + sign(c.cat) + '<span>' + esc(c.subject) + '</span></div>' +
+      '<h3><a href="#course:' + esc(c.id) + '">' + lit(c.t, ws) + '</a></h3><p>' + lit(c.d, ws) + '</p>' +
+      (lecs.length ? '<div class="cc-in">' + lecs.map(function (id) { return '<a href="#course:' + esc(c.id) + '/' + esc(id) + '">' + lit(DATA.v[id][0], ws) + '</a>'; }).join('') + '</div>' : '') +
+      '<div class="cc-foot"><span>' + c.each + '</span><b aria-hidden="true">' + (full ? 'All done' : g.done ? 'Continue' : 'Start') + '</b></div></li>';
+  }
+  function resume() {                                  // the course to carry on with
+    var last = courseOf(lsGet('bs-last', ''));
+    return [last].concat(COURSES).filter(function (c) { return c && prog[c.id].done && nextIn[c.id]; })[0] || null;
+  }
+  function catalogue() {
+    var ws = words(), list = COURSES.filter(function (c) { return fits(c, ws); }), chips = [];
+    list.sort(SORTS[S.sort] || function (a, b) { return look(a, ws).rank - look(b, ws).rank || a.n - b.n; });
+    if (S.q.trim()) chips.push(['q', '', '“' + S.q.trim() + '”']);
+    S.subject.forEach(function (x) { chips.push(['subject', x, CATS.filter(function (c) { return c.id === x; })[0].t]); });
+    S.length.forEach(function (x) { chips.push(['length', x, x === 'short' ? 'Up to 3 minutes' : 'Longer']); });
+    if (S.mine) chips.push(['mine', '', 'My courses']);
+    if (S.reels) chips.push(['reels', '', 'With Reels']);
+    $('courses').innerHTML = list.map(function (c) { return cardOf(c, ws); }).join('');
+    $('count').textContent = !chips.length ? 'All courses' : list.length + (list.length === 1 ? ' course' : ' courses');
+    $('chips').innerHTML = chips.map(function (c) { return '<button type="button" class="chip" data-k="' + c[0] + '" data-x="' + c[1] + '" aria-label="Remove filter ' + esc(c[2]) + '">' + esc(c[2]) + '<i aria-hidden="true"></i></button>'; }).join('') +
+      (chips.length ? '<button type="button" class="txt" data-k="all">Clear all</button>' : '');
+    $('empty').hidden = !!list.length;
+    if (!list.length && !$('empty-e').firstChild) { var e = ember('bit-md'); $('empty-e').appendChild(e); mood(e, 'sad'); }
+    $('sort').value = S.sort;
+    [].forEach.call($('ff').querySelectorAll('input'), function (i) {
+      var k = i.name, v = i.value, on = v === '1' ? S[k] : S[k].indexOf(v) > -1;
+      i.checked = on;
+      i.parentNode.classList.toggle('none', !on && !COURSES.some(function (c) { return fits(c, ws, k) && (k === 'subject' ? c.cat === v : k === 'length' ? c.len === v : k === 'mine' ? prog[c.id].done : c.reels.length); }));
+    });
+    [].forEach.call($('cats').children, function (b) {
+      var x = b.getAttribute('data-cat'), on = x ? S.subject.indexOf(x) > -1 : !S.subject.length;
+      b.setAttribute('aria-pressed', String(on));
+    });
+    var n = chips.length - (S.q.trim() ? 1 : 0);
+    $('more').classList.toggle('on', n > 0);
+    $('sheet-ok').textContent = !list.length ? 'No courses match' : list.length === 1 ? 'Show 1 course' : 'Show ' + list.length + ' courses';
+    var on = !chips.length && fresh() && !(user && subscribed()), r = chips.length ? null : resume();
+    $('welcome').hidden = !on;
+    $('go').hidden = !r; $('go-r').hidden = !!chips.length;
+    if (r) { $('go').querySelector('span').textContent = 'Continue ' + r.t; $('go').querySelector('strong').textContent = DATA.v[nextIn[r.id].getAttribute('data-v')][0]; }
+  }
+  function fresh() { return !lsGet('bs-met', 0) && !Object.keys(lsGet(trailKey(), {})).length; }
+  function pickSubject(x) {
+    S.subject = !x || (S.subject.length === 1 && S.subject[0] === x) ? [] : [x];
+    setView(); centreCat();
+  }
+  function centreCat() {
+    var b = $('cats').querySelector('[aria-pressed="true"]');
+    if (b) $('cats').scrollTo({ left: b.offsetLeft - ($('cats').clientWidth - b.offsetWidth) / 2, behavior: calm ? 'auto' : 'smooth' });
+  }
+  function clearView(k, x) {
+    if (k === 'all') S = { q: '', subject: [], length: [], mine: false, reels: false, sort: S.sort };
+    else if (k === 'q') S.q = '';
+    else if (x) S[k] = S[k].filter(function (y) { return y !== x; });
+    else S[k] = false;
+    $('q').value = S.q;
+    setView(); centreCat();
+  }
+  // the same filter form sits beside the cards on wide screens and in a sheet on phones
+  function openSheet() { $('sheet-in').appendChild($('ff')); $('sheet').showModal(); }
+  $('sheet').addEventListener('close', function () { $('side').appendChild($('ff')); });
+  $('sheet').addEventListener('click', function (e) { if (e.target === $('sheet')) $('sheet').close(); });
+
+  /* ================= one course ================= */
+  function courseHead() {
+    var c = course, g = prog[c.id], shut = !cur && g.done < g.all;
+    $('course').style.setProperty('--pct', 100 * g.done / g.all + '%');
+    $('course').innerHTML = '<a class="back" href="' + esc(lastView || '#all') + '">All courses</a><div class="cc-top">' + sign(c.cat) + '<span>' + esc(c.subject) + '</span></div>' +
+      '<h1 id="course-t" tabindex="-1">' + esc(c.t) + '</h1><p class="ch-d">' + esc(c.d) + '</p><p class="ch-f">' + c.each + '. 3 small questions after each lecture.</p><div class="ch-bar" aria-hidden="true"></div>' +
+      (cur || shut ? '<button type="button" class="btn btn-solid ch-go" data-go>' + (shut ? 'Open the last stops' : g.done ? 'Continue' : 'Start') + '</button>' +
+        (cur ? '<p class="ch-n">Next: ' + esc(DATA.v[cur.getAttribute('data-v')][0]) + '</p>' : '') : '<p class="ch-done">You finished this course. Well done!</p>') +
+      (c.reels.length ? '<a class="ch-r" href="#reels' + (c.reels.length === 1 ? ':' + esc(c.reels[0]) : '') + '">Watch it as Reels</a>' : '');
+  }
+  function startNext() {
+    if (cur) { var b = cur; if (b.getAttribute('aria-expanded') !== 'true') play(b); b.scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); }
+    else { var l = seriesOf(course).querySelector('.locked:not(.been) .lec-b'); if (l) toGate(l); }
+  }
+  // #course:<playlist> is a course, #course:<playlist>/<video> one lecture in it, #reels... Reels, anything else the catalogue
+  function route(moved) {
+    if (moved && !course && !reels) catTop = window.scrollY;
+    if ($('sheet').open) $('sheet').close();
+    if (/^#reels(:|$)/.test(location.hash)) { openReels(); lsSet('bs-met', 1); if (moved) return; } else if (reels) closeReels(true);
+    var h = /^#reels/.test(location.hash) ? '' : location.hash, m = /^#course:([\w-]+)(?:\/([\w-]+))?$/.exec(h), was = course;
+    stop();
+    course = m ? courseOf(m[1]) : null;
+    document.body.classList.toggle('in-course', !!course);
+    $('course').hidden = $('lists').hidden = !course;
+    $('cat').hidden = !!course;
+    document.title = (course ? course.t : 'Courses and Quizzes') + ' | Binary Star';
+    if (!course) {
+      readView(m ? '' : h.slice(1));
+      $('q').value = S.q; lastView = viewHash();
+      paintMap(); centreCat();
+      if (moved) window.scrollTo({ top: was ? catTop : window.scrollY, behavior: 'instant' });
+      return;
+    }
+    lsSet('bs-met', 1);
+    [].forEach.call(document.querySelectorAll('.track'), function (t) { t.hidden = t.getAttribute('data-cat') !== course.cat; });
+    [].forEach.call(document.querySelectorAll('.series'), function (s) { s.hidden = s.getAttribute('data-course') !== course.id; });
+    paintMap(); openCurrent();
+    if (moved) { window.scrollTo({ top: 0, behavior: 'instant' }); $('course-t').focus({ preventScroll: true }); }
+    var b = m[2] && [].filter.call(seriesOf(course).querySelectorAll('.lec-b'), function (x) { return x.getAttribute('data-v') === m[2]; })[0];
+    if (b) { play(b); if (!lockedLi(b.parentNode)) b.scrollIntoView(); }
   }
   function toGate(btn) {
     var d = btn.closest('details'), g = d.querySelector('.toll');
@@ -141,24 +315,6 @@
     g.querySelector('.yt-sub').focus({ preventScroll: true });
   }
   function gateNote(t) { [].forEach.call(document.querySelectorAll('.gate-err'), function (e) { e.textContent = t; }); }
-  var curCat = '';
-  // one category at a time; its name is in the address, so Back and shared links work
-  function category(moved) {
-    if (/^#reels(:|$)/.test(location.hash)) { openReels(); if (moved) return; } else if (reels) closeReels(true);
-    var cats = DATA.g.map(function (g) { return slug(g.t); }), want = location.hash.slice(1);
-    var cat = cats.indexOf(want) === -1 ? (curCat || cats[0]) : want;
-    curCat = cat;
-    if ($('q').value) { $('q').value = ''; search(); }
-    stop();
-    [].forEach.call(document.querySelectorAll('.track'), function (t) { t.hidden = t.getAttribute('data-cat') !== cat; });
-    if (location.hash) lsSet('bs-met', 1);
-    welcome(); paintMap(); openCurrent();
-    [].forEach.call(document.querySelectorAll('#cats a'), function (a) {
-      var on = a.getAttribute('href') === '#' + cat;
-      if (on) { a.setAttribute('aria-current', 'true'); $('cats').scrollLeft = a.offsetLeft - ($('cats').clientWidth - a.offsetWidth) / 2; } else a.removeAttribute('aria-current');
-    });
-    if (moved && $('cats').getBoundingClientRect().top < 60) ($('go').hidden ? $('lists') : $('go')).scrollIntoView();
-  }
   function bestKey() { return 'bs-quiz-best' + (user ? ':' + user.uid : ''); }
   function paintBest() {
     var top = lsGet(bestKey(), {});
@@ -175,27 +331,6 @@
   function stop() {
     perch = null;
     [].forEach.call(document.querySelectorAll('.lec-b[aria-expanded="true"]'), function (b) { b.setAttribute('aria-expanded', 'false'); b.parentNode.querySelector('.player').remove(); });
-  }
-  function search() {
-    var words = $('q').value.toLowerCase().split(/\s+/).filter(Boolean), any = false;
-    document.body.classList.toggle('searching', !!words.length);   // a search looks through every category
-    [].forEach.call(document.querySelectorAll('.track'), function (t) {
-      var shown = false;
-      [].forEach.call(t.querySelectorAll('details'), function (d) {
-        var h = d.parentNode.querySelector('.series-h strong'), name = ((h ? h.textContent + ' ' : '') + d.querySelector('h3').textContent).toLowerCase(), hits = 0;
-        [].forEach.call(d.querySelectorAll('.lec'), function (li) {
-          var txt = name + ' ' + li.querySelector('.lec-t').textContent.toLowerCase();
-          var ok = words.every(function (w) { return txt.indexOf(w) !== -1; });
-          li.hidden = !ok; if (ok) hits++;
-        });
-        d.hidden = !hits;
-        if (words.length) d.open = !!hits;
-        shown = shown || !!hits;
-      });
-      [].forEach.call(t.querySelectorAll('.series'), function (s) { s.hidden = !s.querySelector('details:not([hidden])'); });
-      t.hidden = !shown; any = any || shown;
-    });
-    $('empty').hidden = any;
   }
   var ICON = {
     heart: '<svg class="ic-heart" viewBox="0 0 7 6" shape-rendering="crispEdges" aria-hidden="true"><path class="h-fill" d="M1 0h2v1h1V0h2v1h1v2H6v1H5v1H4v1H3V5H2V4H1V3H0V1h1z"/><path class="h-line" d="M1 0h2v1H1zM4 0h2v1H4zM0 1h1v2H0zM6 1h1v2H6zM3 1h1v1H3zM1 3h1v1H1zM5 3h1v1H5zM2 4h1v1H2zM4 4h1v1H4zM3 5h1v1H3z"/></svg>',
@@ -237,6 +372,7 @@
     stop();
     if (open) return;
     btn.closest('details').open = true;
+    if (course) lsSet('bs-last', course.id);
     var id = btn.getAttribute('data-v'), p = document.createElement('div');
     p.className = 'player has-perch';
     p.innerHTML = '<div class="perch"><div class="px-bubble perch-say" role="status" hidden></div></div><div class="frame"></div>' +
@@ -513,9 +649,10 @@
     next.scrollIntoView({ block: 'nearest' });
   }
   function nextLecture(id) {
-    var b = document.querySelector('.track:not([hidden]) .lec-b[data-v="' + id + '"][aria-expanded="true"]') || document.querySelector('.track:not([hidden]) .lec-b[data-v="' + id + '"]');
+    if (!course) return null;
+    var in_ = seriesOf(course), b = in_.querySelector('.lec-b[data-v="' + id + '"][aria-expanded="true"]') || in_.querySelector('.lec-b[data-v="' + id + '"]');
     if (!b) return null;
-    var all = [].slice.call(b.closest('.track').querySelectorAll('.lec-b'));
+    var all = [].slice.call(in_.querySelectorAll('.lec-b'));
     return all[all.indexOf(b) + 1] || null;
   }
   function finish() {
@@ -677,12 +814,14 @@
     el.querySelector('.reel-n').scrollIntoView({ block: 'nearest' });
   }
   function keepReels() { if (reels.answers && reels.answers.length) { keep(newId(), 'Reels', reels.answers); reels.answers = []; } }
+  // close button: return to whatever was open before Reels
+  function back() { history.replaceState(null, '', course ? '#course:' + course.id : lastView || location.pathname + location.search); paintMap(); }
   function closeReels(fromHash) {
     if (!reels) return;
     leaveFeed(); reels = null;
     rbox.innerHTML = '';
     if (rbox.open) rbox.close();
-    if (!fromHash) { history.replaceState(null, '', '#' + (curCat || '')); category(); }
+    if (!fromHash) { back(); }
   }
   rbox.addEventListener('close', function () { closeReels(false); });
   window.addEventListener('pagehide', function () { if (reels) keepReels(); });
@@ -748,7 +887,6 @@
       if (before) { lsSet(trailKey(), Object.assign(lsGet(trailKey(), {}), before)); try { localStorage.removeItem('bs-trail'); } catch (e) {} }
     } else { acct = 'out'; lsSet('bs-sub', ''); }
     if (u && changed) acct = 'wait';
-    welcome();
     if (changed || !u) paintMap();
     if (reels && !reels.ids) reelMap();
     if (changed) { reacts = {}; paintReactions(); if (reels && reels.ids) reels.answers = []; if (u) loadAccount(u); }
@@ -771,7 +909,12 @@
     else if (t.classList.contains('cmt-del')) deleteComment(t);
     else if (t.classList.contains('yt-full')) { var fr = t.closest('.player').querySelector('.frame'), go = fr.requestFullscreen || fr.webkitRequestFullscreen; if (go) go.call(fr); }
     else if (t.hasAttribute('data-r')) { var rr = t.getAttribute('data-r'); if (rr === 'close') closeReels(false); else if (rr === 'map') location.hash = 'reels'; else goReel(+t.closest('.reel').getAttribute('data-i') + 1); }
-    else if (t.id === 'go') { if (cur) { var c = cur; if (c.getAttribute('aria-expanded') !== 'true') play(c); c.scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); } }
+    else if (t.id === 'go') { var rc = resume(); if (rc) location.hash = 'course:' + rc.id + '/' + nextIn[rc.id].getAttribute('data-v'); }
+    else if (t.hasAttribute('data-go')) startNext();
+    else if (t.hasAttribute('data-cat')) pickSubject(t.getAttribute('data-cat'));
+    else if (t.hasAttribute('data-k')) clearView(t.getAttribute('data-k'), t.getAttribute('data-x'));
+    else if (t.id === 'more') openSheet();
+    else if (t.id === 'sheet-ok') $('sheet').close();
     else if (t.id === 'signout') fb.a.signOut(fb.auth);
     else if (t.hasAttribute('data-q')) {
       var q = t.getAttribute('data-q');
@@ -798,10 +941,18 @@
     else if (reels && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); goReel(reels.at + (e.key === 'ArrowDown' ? 1 : -1)); }
   });
   box.addEventListener('close', function () { box.innerHTML = ''; quiz = null; });
-  $('q').addEventListener('input', function () { if ($('q').value.trim()) search(); else { search(); category(); } });
-  window.addEventListener('hashchange', function () { category(true); });
+  $('q').addEventListener('input', function () { S.q = $('q').value; setView(); });
+  $('find').addEventListener('submit', function (e) { e.preventDefault(); $('q').blur(); $('results').scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); });
+  $('sort').addEventListener('change', function () { S.sort = $('sort').value; setView(); });
+  $('ff').addEventListener('change', function (e) {
+    var i = e.target, k = i.name;
+    if (i.value === '1') S[k] = i.checked;
+    else S[k] = S[k].filter(function (x) { return x !== i.value; }).concat(i.checked ? [i.value] : []);
+    setView(); centreCat();
+  });
+  window.addEventListener('hashchange', function () { route(true); });
 
-  draw(); category(); paintBest();
+  draw(); route(); paintBest();
   if (CFG) Promise.all([import(SDK + 'firebase-app.js'), import(SDK + 'firebase-auth.js'), import(SDK + 'firebase-firestore-lite.js')]).then(function (m) {
     var app = m[0].initializeApp(CFG);
     fb = { a: m[1], f: m[2], auth: m[1].getAuth(app), db: m[2].getFirestore(app) };
