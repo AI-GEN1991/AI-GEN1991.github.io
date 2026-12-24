@@ -44,7 +44,7 @@
     var b = $('gate-signin');
     b.disabled = !fb;
     b.querySelector('span').textContent = fb ? 'Sign in with Google' : 'Loading…';
-    $('auth').innerHTML = user ? '<button type="button" class="menu-out adm-out" id="signout">Sign out</button>' : '';
+    $('auth').innerHTML = user ? ART.account(user) : '';
   }
 
   function init() {

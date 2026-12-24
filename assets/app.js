@@ -434,8 +434,6 @@
     var text = $('progress-text'), pct = tracking ? Math.round(100 * nDone / TOTAL) : 0;
     $('progress').classList.toggle('is-out', !tracking);
     $('ring-fg').style.strokeDashoffset = (100.53 * (1 - pct / 100)).toFixed(2);   // 2*pi*16
-    $('ring-pct').textContent = pct + '%';
-    $('progress').style.setProperty('--pct', pct + '%');
     var first = user && user.displayName ? esc(user.displayName.split(' ')[0]) : '';
     $('dash-title').innerHTML = !tracking ? 'Short Practice Sprints'
       : nDone === 0 ? (first ? 'Welcome, ' + first : 'Welcome') : nDone === TOTAL ? 'All done' + (first ? ', ' + first : '') + '!'
@@ -449,11 +447,14 @@
       // one topic at a time: a short distance is easier to finish than a long total
       var mod = next && next.closest('.module'), left = mod ? [].filter.call(mod.querySelectorAll('.ws:not(.soon)'), function (w) { return !done[w.id]; }).length : 0;
       text.textContent = !next ? 'Every worksheet is done.' : !nDone ? 'Start with one. It takes ten minutes.'
-        : (left < 4 ? 'Only ' + left + ' to go in ' : 'Now: ') + mod.querySelector('h2').textContent + '.';
+        : left < 4 ? 'Only ' + left + ' to go in this topic.' : 'Ten minutes is enough for today.';
       if (next) {
         go.hidden = false;
         go.setAttribute('data-next', next.id);
-        go.innerHTML = (nDone ? 'Continue' : 'Start') + ': <span>' + esc(num(next)) + ' ' + esc(title(next)) + '</span>&nbsp;→';
+        go.textContent = nDone ? 'Continue' : 'Start';
+        var art = mod.querySelector('.cover');
+        $('next-m').textContent = mod.querySelector('h2').textContent; $('next-t').textContent = title(next);
+        $('next-art').innerHTML = art.innerHTML; $('next-art').setAttribute('data-hue', art.getAttribute('data-hue'));
       } else go.hidden = true;
     }
     renderWeek(tracking && !!user);
@@ -1095,7 +1096,7 @@
     if (!joined || boardForm) {
       html += '<form class="board-join" id="board-form">' + (joined ? '' : '<p>Join with a nickname. Others see only your nickname and score, never your name or email.</p>') +
         '<fieldset class="nicks" id="nicks"></fieldset><p class="board-err" id="nick-err" role="alert"></p>' +
-        '<div class="board-row"><button type="submit" class="btn btn-solid">' + (joined ? 'Save' : 'Join') + '</button><button type="button" class="btn btn-ghost" data-board="shuffle">Show other names</button></div>' +
+        '<div class="board-row"><button type="submit" class="btn btn-solid">' + (joined ? 'Save' : 'Join') + '</button><button type="button" class="btn" data-board="shuffle">Show other names</button></div>' +
         (joined ? '<div class="board-foot"><button type="button" class="txt" data-board="cancel">Cancel</button><button type="button" class="txt" data-board="leave">Leave the leaderboard</button></div>' : '') + '</form>';
     }
     html += '<div class="board-foot">' + (boardList.length > 10 ? '<button type="button" class="txt" data-board="more">' + (boardAll ? 'Show top 10' : 'Show top 50') + '</button>' : '') +
@@ -1188,11 +1189,12 @@
       queued = false;
       var cur = links[0], end = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 60;
       links.forEach(function (a) { var el = document.querySelector(a.getAttribute('href')); if (el && !el.hidden && (end && window.scrollY > 0 || el.getBoundingClientRect().top < window.innerHeight * .4)) cur = a; });
-      links.forEach(function (a) { if (a === cur) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); });
+      [].forEach.call(document.querySelectorAll('#tabs a[href^="#"], .brandbar nav a[href^="#"]'), function (a) { if (a.getAttribute('href') === cur.getAttribute('href')) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); });
     }
     window.addEventListener('scroll', function () { if (!queued) { queued = true; requestAnimationFrame(mark); } }, { passive: true });
   })();
 
+  ART.fill();
   render();
   route();
   if (cloud) cloudInit();

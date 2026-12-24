@@ -61,6 +61,7 @@
   }
   // pixel signs for the subjects, drawn on a 7 x 7 grid
   var SIGNS = {
+    all: ['XXX.XXX', 'XXX.XXX', 'XXX.XXX', '.......', 'XXX.XXX', 'XXX.XXX', 'XXX.XXX'],
     maths: ['XXXXXXX', 'XX....X', '.XX....', '..XX...', '.XX....', 'XX....X', 'XXXXXXX'],
     'machine-learning': ['......X', '......X', '...X..X', '...X..X', 'X..X..X', 'X..X..X', 'XXXXXXX'],
     'deep-learning': ['..XXX..', 'XXXXXXX', '.......', 'XXXXXXX', '.......', 'XXXXXXX', '..XXX..'],
@@ -71,8 +72,9 @@
   function sign(cat) {
     var d = '';
     (SIGNS[cat] || SIGNS.ai).forEach(function (row, y) { for (var x = 0; x < 7; x++) if (row[x] === 'X') d += 'M' + x + ' ' + y + 'h1v1h-1z'; });
-    return '<span class="sign"><svg viewBox="0 0 7 7" width="21" height="21" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="' + d + '"/></svg></span>';
+    return '<svg viewBox="0 0 7 7" width="21" height="21" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="' + d + '"/></svg>';
   }
+  function cover(c) { return ART.cover(ART.ofList(c.id), c.cat); }
   var COURSES = [], CATS = [];
   function draw() {
     DATA.g.forEach(function (g) {
@@ -85,9 +87,9 @@
           reels: (l.s || [null]).map(function (p, k) { return [p ? l.id + '.' + k : l.id, p ? p[1].map(function (n) { return l.v[n]; }) : l.v]; }).filter(function (x) { return x[1].some(isReel); }).map(function (x) { return x[0]; }) });
       });
     });
-    $('cats').innerHTML = [{ id: '', t: 'All' }].concat(CATS).map(function (c) { return '<button type="button" data-cat="' + c.id + '" aria-pressed="false"><i aria-hidden="true"></i><span>' + esc(c.t) + '</span><small></small></button>'; }).join('');
+    $('cats').innerHTML = [{ id: '', t: 'All' }].concat(CATS).map(function (c) { return '<button type="button" data-cat="' + c.id + '" data-hue="' + c.id + '" aria-pressed="false"><i aria-hidden="true">' + sign(c.id || 'all') + '</i><span>' + esc(c.t) + '</span><small></small></button>'; }).join('');
     $('lists').innerHTML = DATA.g.map(function (g) {
-      return '<section class="track" data-cat="' + slug(g.t) + '">' + g.l.map(function (l) {
+      return '<section class="track" data-cat="' + slug(g.t) + '" data-hue="' + slug(g.t) + '">' + g.l.map(function (l) {
         if (!l.s) return '<div class="series solo" data-course="' + esc(l.id) + '">' + series(l.id, l.t, '', l) + '</div>';
         return '<div class="series" data-course="' + esc(l.id) + '">' + l.s.map(function (p, i) {
           var ids = p[1].map(function (n) { return l.v[n]; }), qs = {};
@@ -135,7 +137,6 @@
           var gate = d.querySelector('.toll'); if (gate) gate.hidden = all;
           var left = bs.length - n;
           d.querySelector('.reached').textContent = !n ? each(d) : !left ? 'All done' : left < 4 ? 'Only ' + left + ' to go' : n + ' done';   // the end in sight pulls people over the line
-          d.querySelector('.module-head').style.setProperty('--pct', 100 * n / bs.length + '%');
         });
         prog[id] = { done: Object.keys(got).length, all: Object.keys(ids).length };
         nextIn[id] = first;
@@ -143,7 +144,7 @@
       });
       var a = $('cats').children[gi + 1];
       a.querySelector('small').textContent = x === y ? 'All done' : x ? 'Started' : '';
-      a.classList.toggle('begun', x > 0); a.classList.toggle('full', x === y);
+      a.style.setProperty('--pct', 100 * x / y + '%');
     });
     cur = course ? nextIn[course.id] : null;
     focusStops();
@@ -228,9 +229,9 @@
   var SORTS = { az: function (a, b) { return a.t.localeCompare(b.t); }, short: function (a, b) { return a.time - b.time; }, 'long': function (a, b) { return b.time - a.time; } };
   function cardOf(c, ws) {
     var g = prog[c.id], full = g.done === g.all, lecs = look(c, ws).lecs.slice(0, 2);
-    return '<li class="cc" style="--pct:' + 100 * g.done / g.all + '%">' + sign(c.cat) + '<div class="cc-b"><h3><a href="#course:' + esc(c.id) + '">' + lit(c.t, ws) + '</a></h3><p>' + lit(c.d, ws) + '</p>' +
+    return '<li class="cc" data-hue="' + c.cat + '" style="--pct:' + 100 * g.done / g.all + '%">' + cover(c) + '<div class="cc-b"><h3><a href="#course:' + esc(c.id) + '">' + lit(c.t, ws) + '</a></h3><p>' + lit(c.d, ws) + '</p>' +
       (lecs.length ? '<div class="cc-in">' + lecs.map(function (id) { return '<a href="#course:' + esc(c.id) + '/' + esc(id) + '">' + lit(DATA.v[id][0], ws) + '</a>'; }).join('') + '</div>' : '') +
-      (g.done ? '<span class="cc-s">' + (full ? 'All done' : 'Started') + '</span>' : '') + '</div></li>';
+      (g.done ? '<div class="cc-bar" role="img" aria-label="' + (full ? 'All done' : 'Started') + '"></div>' : '') + '</div></li>';
   }
   function resume() {                                  // the course to carry on with
     var last = courseOf(lsGet('bs-last', ''));
@@ -271,7 +272,12 @@
     var step = browse || start ? null : today();
     $('welcome').hidden = !start;
     $('today').hidden = !step; $('go-r').hidden = browse;
-    if (step) { $('today').querySelector('span').textContent = step.k; $('today').querySelector('strong').textContent = step.t; $('today-go').textContent = step.b; }
+    if (step) {
+      var tb = $('today').querySelector('.today-b'), ta = $('today-art');
+      tb.children[0].textContent = step.k; tb.children[1].textContent = step.t; $('today-go').textContent = step.b;
+      ta.innerHTML = step.c ? cover(step.c) : '';
+      if (!step.c) ta.appendChild(ember('bit-xl'));
+    }
   }
   function fresh() { return !lsGet('bs-met', 0) && !Object.keys(lsGet(trailKey(), {})).length; }
   function pickSubject(x) {
@@ -346,19 +352,21 @@
     var d = due(), r = resume(), day = lsGet(per('bs-day'), []), c = r || COURSES.filter(function (x) { return nextIn[x.id]; })[0], v = c && nextIn[c.id].getAttribute('data-v');
     if (d.length) return { review: true, k: 'Warm up first', t: d.length === 1 ? 'Recall 1 idea from before' : 'Recall ' + d.length + ' ideas from before', b: 'Start' };
     if (!c) return null;
-    if (day[0] === dayNo() && day[1] > 0) return { k: 'That’s today’s step done', t: 'Rest now, or do one more: ' + DATA.v[v][0], b: 'One more', to: 'course:' + c.id + '/' + v };
-    return { k: r ? 'Your next step' : 'A good place to start', t: DATA.v[v][0], b: r ? 'Continue' : 'Start', to: 'course:' + c.id + '/' + v };
+    if (day[0] === dayNo() && day[1] > 0) return { k: 'That’s today’s step done', t: 'Rest now, or do one more: ' + DATA.v[v][0], b: 'One more', c: c, to: 'course:' + c.id + '/' + v };
+    return { k: r ? 'Your next step' : 'A good place to start', t: DATA.v[v][0], b: r ? 'Continue' : 'Start', c: c, to: 'course:' + c.id + '/' + v };
   }
 
   /* ================= one course ================= */
   function courseHead() {
     var c = course, g = prog[c.id], shut = !cur && g.done < g.all;
     $('course').style.setProperty('--pct', 100 * g.done / g.all + '%');
-    $('course').innerHTML = '<a class="back" href="' + esc(lastView || '#start') + '">Courses</a>' +
+    $('course').setAttribute('data-hue', c.cat);
+    $('course').innerHTML = cover(c) + '<div class="ch-b"><a class="back" href="' + esc(lastView || '#start') + '">Courses</a>' +
       '<h1 id="course-t" tabindex="-1">' + esc(c.t) + '</h1><p class="ch-d">' + esc(c.d) + '</p><div class="ch-bar" aria-hidden="true"></div>' +
       (cur || shut ? '<button type="button" class="btn btn-solid ch-go" data-go>' + (shut ? 'Open the last stops' : g.done ? 'Continue' : 'Start') + '</button>' +
-        (cur ? '<p class="ch-n">' + esc(DATA.v[cur.getAttribute('data-v')][0]) + '</p>' + (pace(c.id) === 'fast' ? '<button type="button" class="txt ch-skip" data-lq="' + esc(cur.getAttribute('data-v')) + '" data-skip>Know this already? Try the quiz first</button>' : '') : '') : '<p class="ch-done">You finished this course. Well done!</p>') +
-      (c.reels.length ? '<a class="ch-r" href="#reels' + (c.reels.length === 1 ? ':' + esc(c.reels[0]) : '') + '">Watch it as Reels</a>' : '');
+        (cur ? '<p class="ch-n">' + esc(DATA.v[cur.getAttribute('data-v')][0]) + '</p>' : '') : '<p class="ch-done">You finished this course. Well done!</p>') +
+      '<div class="ch-l">' + (cur && pace(c.id) === 'fast' ? '<button type="button" class="txt ch-skip" data-lq="' + esc(cur.getAttribute('data-v')) + '" data-skip>Know this already? Try the quiz first</button>' : '') +
+      (c.reels.length ? '<a class="ch-r" href="#reels' + (c.reels.length === 1 ? ':' + esc(c.reels[0]) : '') + '">Watch it as Reels</a>' : '') + '</div></div>';
   }
   function startNext() {
     if (cur) { var b = cur; if (b.getAttribute('aria-expanded') !== 'true') play(b); b.scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); }
@@ -668,7 +676,7 @@
       '<p class="qz-p">' + (authFailed || !CFG ? 'Sign-in is unavailable right now. You can still take the quiz, but your teacher won’t get the result.'
         : 'Your teacher will get your name, email, score and first answers.') + '</p>' +
       (need ? '<button type="button" class="btn btn-solid qz-go" data-q="signin"' + (fb ? '' : ' disabled') + '>' + (fb ? 'Sign in with Google to start' : 'Loading…') + '</button>'
-        : '<button type="button" class="btn btn-solid qz-go" data-q="start">Start</button>') + (need ? '<button type="button" class="btn btn-ghost" data-q="start">Try without signing in</button>' : '') + '<p class="board-err" id="qz-err" role="alert"></p>');
+        : '<button type="button" class="btn btn-solid qz-go" data-q="start">Start</button>') + (need ? '<button type="button" class="btn" data-q="start">Try without signing in</button>' : '') + '<p class="board-err" id="qz-err" role="alert"></p>');
     putEmber('bit-lg', 'happy');
   }
   function putEmber(size, m) { quiz.sp = ember(size); $('qz-ember').appendChild(quiz.sp); mood(quiz.sp, m); }
@@ -762,7 +770,7 @@
       '<h2 id="qz-q" tabindex="-1">' + (part ? 'You finished ' + esc(here.closest('details').querySelector('h3').textContent) + '!' : n === 1 ? 'You solved it!' : 'You solved all ' + n + '!') + '</h2>' +
       '<p class="qz-p">' + (watch ? 'The lecture fills in the rest.' : s === n ? 'Every one on the first try.' : (short ? 'This one is tricky. A short second look helps.' : 'Mistakes are how it sticks.') + (n - s === 1 ? ' The one you missed comes back tomorrow.' : ' The ones you missed come back tomorrow.')) + '</p>' +
       '<p class="qz-p" id="qz-save" role="status"></p>' +
-      '<div class="qz-end"><button type="button" class="btn btn-solid" data-q="' + a[0] + '"' + (short ? ' data-v="' + esc(short) + '"' : '') + '>' + a[1] + '</button>' + (b2 ? '<button type="button" class="btn btn-ghost" data-q="' + b2[0] + '">' + b2[1] + '</button>' : '') + '</div>', 100);
+      '<div class="qz-end"><button type="button" class="btn btn-solid" data-q="' + a[0] + '"' + (short ? ' data-v="' + esc(short) + '"' : '') + '>' + a[1] + '</button>' + (b2 ? '<button type="button" class="btn" data-q="' + b2[0] + '">' + b2[1] + '</button>' : '') + '</div>', 100);
     putEmber('bit-lg', s === n ? 'fire' : 'happy');
     burst($('qz-ember'), 'right', 40);
     box.scrollTop = 0;
@@ -797,7 +805,7 @@
           if (ids.length) subs.push({ id: id, t: p ? p[0] : l.t, ids: ids, open: open, been: ids.filter(function (v) { return trail[v] || top[v]; }) });
         });
       });
-      return { t: g.t, subs: subs };
+      return { t: g.t, hue: slug(g.t), subs: subs };
     }).filter(function (g) { return g.subs.length; });
   }
   // #reels is the map, #reels:<series> one subcategory, #reels:mix everything that is open
@@ -828,7 +836,7 @@
     $('reels-in').innerHTML = reelsTop('Reels', false) + '<div class="rmap" id="rmap" tabindex="-1"><a class="go" href="#reels:mix"><span>Surprise me</span><strong>A mix of everything</strong></a>' +
       reelGroups().map(function (g) {
         var prev = false, n = g.subs.length;
-        return '<section><h2>' + esc(g.t) + '</h2><ol>' + g.subs.map(function (x, i) {
+        return '<section data-hue="' + g.hue + '"><h2>' + esc(g.t) + '</h2><ol>' + g.subs.map(function (x, i) {
           var full = x.been.length === x.ids.length, at = !here && !full && x.open.some(function (v) { return x.been.indexOf(v) === -1; }), c = (full ? 'been' : '') + (prev ? ' from' : ''), shut = x.ids.length - x.open.length;
           var px = XS[i % 4], a = (px + XS[(i + 3) % 4]) / 2, b = (px + XS[(i + 1) % 4]) / 2;
           prev = full; if (at) here = true;
@@ -851,7 +859,7 @@
         '<section class="reel reel-q" data-i="' + (2 * i + 1) + '" aria-label="Question"></section>';
     });
     if (shut) html += '<section class="reel reel-q" data-i="' + 2 * ids.length + '" aria-label="Locked reels"><div class="qz-in"><div class="reel-e"></div><h2 class="qz-q">' + (shut === 1 ? '1 more reel' : shut + ' more reels') + ' here</h2>' +
-      '<p class="qz-p">Subscribe once to open every locked reel and lecture. Free, with Google sign-in.</p><p class="gate-err" role="status"></p><span class="yt-links">' + subBtn() + '</span><button type="button" class="btn btn-ghost qz-go" data-r="map">Back to the map</button></div></section>';
+      '<p class="qz-p">Subscribe once to open every locked reel and lecture. Free, with Google sign-in.</p><p class="gate-err" role="status"></p><span class="yt-links">' + subBtn() + '</span><button type="button" class="btn qz-go" data-r="map">Back to the map</button></div></section>';
     $('reels-in').innerHTML = reelsTop(title, true) + '<div class="reels-feed" id="reels-feed" tabindex="-1">' + html + '</div>';
     var fd = $('reels-feed');
     if (shut) fd.lastElementChild.querySelector('.reel-e').appendChild(ember('bit-lg'));
@@ -947,7 +955,7 @@
 
   /* ================= sign-in ================= */
   function renderAuth() {
-    $('auth').innerHTML = user ? '<button type="button" class="txt" id="signout">Sign out</button>' : '';
+    $('auth').innerHTML = user ? ART.account(user, isTeacher()) : '';
   }
   function signIn() {
     if (!fb) return;
@@ -1053,6 +1061,7 @@
   });
   window.addEventListener('hashchange', function () { route(true); });
 
+  ART.fill();
   draw(); route(); paintBest();
   if (CFG) Promise.all([import(SDK + 'firebase-app.js'), import(SDK + 'firebase-auth.js'), import(SDK + 'firebase-firestore-lite.js')]).then(function (m) {
     var app = m[0].initializeApp(CFG);
