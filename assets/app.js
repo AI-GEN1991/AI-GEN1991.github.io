@@ -446,8 +446,10 @@
     } else if (!tracking) {
       text.textContent = 'Sign in to save your progress.'; go.hidden = true;
     } else {
-      text.innerHTML = '<strong>' + nDone + '</strong> of ' + TOTAL + ' worksheets done' +
-        (nDone && nDone < TOTAL ? ' · ' + (TOTAL - nDone) + ' to go' : '');
+      // one topic at a time: a short distance is easier to finish than a long total
+      var mod = next && next.closest('.module'), left = mod ? [].filter.call(mod.querySelectorAll('.ws:not(.soon)'), function (w) { return !done[w.id]; }).length : 0;
+      text.textContent = !next ? 'Every worksheet is done.' : !nDone ? 'Start with one. It takes ten minutes.'
+        : (left < 4 ? 'Only ' + left + ' to go in ' : 'Now: ') + mod.querySelector('h2').textContent + '.';
       if (next) {
         go.hidden = false;
         go.setAttribute('data-next', next.id);
